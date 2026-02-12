@@ -12688,27 +12688,55 @@ def meter_reading_summary_new(request):
    
 # --------------------------------------------------------------------------------------------------------------------------------
 # MATERIALIZED VIEWS APIS
+# from datetime import date
+from django.db import connection
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+
+
 @api_view(["POST"])
 def minidashboardmonth1(request):
     cursor = connection.cursor()
     filters = request.data.get("filters", {})
-    
+
     agency = filters.get("agency")
     ofc_discom = filters.get("ofc_discom")
-    has_year_month = "year" in filters and "month" in filters
 
-    if has_year_month:
-        year = int(filters["year"])
-        month = int(filters["month"])
-        
-        # Build conditions specifically for readingmaster
+    year = filters.get("year")
+    month = filters.get("month")
+    start_day = filters.get("start_day")
+    end_day = filters.get("end_day")
+
+    has_date_range = all([year, month, start_day, end_day])
+
+    # ---------------------------------------------------
+    # 🔹 IF DATE RANGE PROVIDED
+    # ---------------------------------------------------
+    if has_date_range:
+        year = int(year)
+        month = int(month)
+        start_day = int(start_day)
+        end_day = int(end_day)
+
+        start_date = date(year, month, start_day)
+        end_date = date(year, month, end_day)
+
         conditions = []
+        params = []
+
+        # Date range condition
+        conditions.append("reading_date_db BETWEEN %s AND %s")
+        params.extend([start_date, end_date])
+
         if agency:
-            conditions.append(f"bl_agnc_name='{agency}'")
+            conditions.append("bl_agnc_name = %s")
+            params.append(agency)
+
         if ofc_discom:
-            conditions.append(f"ofc_discom='{ofc_discom}'") # Table uses ofc_discom
-        
-        extra_filters = " AND " + " AND ".join(conditions) if conditions else ""
+            conditions.append("ofc_discom = %s")
+            params.append(ofc_discom)
+
+        where_clause = " AND ".join(conditions)
 
         query = f"""
         SELECT
@@ -12720,19 +12748,30 @@ def minidashboardmonth1(request):
             COUNT(*) FILTER (WHERE prsnt_mtr_status = 'Meter Defective'),
             COUNT(*) FILTER (WHERE prsnt_mtr_status = 'Door Locked')
         FROM readingmaster
-        WHERE
-            reading_date_db >= DATE '{year}-{month:02d}-01'
-            AND reading_date_db < (DATE '{year}-{month:02d}-01' + INTERVAL '1 month')
-            {extra_filters};
+        WHERE {where_clause};
         """
+
+        cursor.execute(query, params)
+
+    # ---------------------------------------------------
+    # 🔹 FALLBACK (OLD MATERIALIZED VIEW LOGIC)
+    # ---------------------------------------------------
     else:
         conditions = []
+        params = []
+
         if agency:
-            conditions.append(f"bl_agnc_name='{agency}'")
+            conditions.append("bl_agnc_name = %s")
+            params.append(agency)
+
         if ofc_discom:
-            conditions.append(f"discom='{ofc_discom}'") # View uses discom
-        
-        where_clause = " WHERE " + " AND ".join(conditions) if conditions else ""
+            conditions.append("discom = %s")
+            params.append(ofc_discom)
+
+        where_clause = (
+            " WHERE " + " AND ".join(conditions)
+            if conditions else ""
+        )
 
         query = f"""
         SELECT
@@ -12747,15 +12786,22 @@ def minidashboardmonth1(request):
         {where_clause}
         """
 
-    # print("minidashboardmonth1 query:", query)
-    cursor.execute(query)
+        cursor.execute(query, params)
+
+    # ---------------------------------------------------
+    # 🔹 RESPONSE
+    # ---------------------------------------------------
     row = cursor.fetchone()
 
     if not row or row[0] is None:
         return Response({
-            "mrid": 0, "totalreadings": 0, "okreadings": 0, 
-            "ocrreadings": 0, "ocrwithexception": 0, 
-            "meterdefective": 0, "doorlocked": 0
+            "mrid": 0,
+            "totalreadings": 0,
+            "okreadings": 0,
+            "ocrreadings": 0,
+            "ocrwithexception": 0,
+            "meterdefective": 0,
+            "doorlocked": 0,
         })
 
     return Response({
