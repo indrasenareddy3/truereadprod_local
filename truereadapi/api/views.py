@@ -3191,10 +3191,11 @@ def minidashboardsbpdclmonth(request):
         print("clause---------->", clause)
 
     cursor.execute(
-        f"""select count(readingmaster.rdng_ocr_status='Passed' or NULL),count(readingmaster.rdng_ocr_status='Failed' or NULL),count(readingmaster.prsnt_mtr_status='Meter Defective' or NULL),count(readingmaster.prsnt_mtr_status='Door Locked' or NULL),count(readingmaster.prsnt_mtr_status='Ok' or NULL),count(*),count(distinct mr_id)
+        f"""select count(readingmaster.rdng_ocr_status='Passed'),count(readingmaster.rdng_ocr_status='Failed'),count(readingmaster.prsnt_mtr_status='Meter Defective' or NULL),count(readingmaster.prsnt_mtr_status='Door Locked' or NULL),count(readingmaster.prsnt_mtr_status='Ok' or NULL),count(*),count(distinct mr_id),count(readingmaster.rdng_ocr_status not in ('Passed','Failed')
                     from readingmaster WHERE EXTRACT (MONTH FROM reading_date_db)='{month}' and readingmaster.ofc_discom='SBPDCL' {clause}
     """
     )
+
 
     newdict = {}
     result = cursor.fetchall()
@@ -3215,6 +3216,7 @@ def minidashboardsbpdclmonth(request):
     newdict["totalreadings"] = row[5]
 
     print(newdict)
+    print(Response(newdict))
     return Response(newdict)
 
 
@@ -7164,37 +7166,190 @@ def clusterstestnew(request):
 
 
 #indra
+# @api_view(["POST"])
+# def newmonthdataa(request):
+#     filters = request.data.get("filters", {}) or {}
+
+#     # --- Determine month ---
+#     today = date.today()
+#     current_month = today.strftime("%Y-%m")
+#     previous_month = (today - timedelta(days=today.day)).strftime("%Y-%m")
+#     selected_month = filters.get("month", current_month)
+
+#     year, month = map(int, selected_month.split("-"))
+#     start_date = date(year, month, 1)
+#     if month == 12:
+#         end_date = date(year + 1, 1, 1)
+#     else:
+#         end_date = date(year, month + 1, 1)
+
+#     # --- Table selection (unchanged logic) ---
+#     tablename = (
+#         "readingmaster"
+#         if selected_month in {current_month, previous_month}
+#         else "prevmonthsdata"
+#     )
+
+#     where_clauses = [
+#         "r.reading_date_db >= %s",
+#         "r.reading_date_db < %s"
+#     ]
+#     params = [start_date, end_date]
+
+#     # Optional filters (unchanged behavior)
+#     mapping = {
+#         "bl_agnc_name": "r.bl_agnc_name",
+#         "ofc_discom": "r.ofc_discom",
+#         "ofc_zone": "r.ofc_zone",
+#         "ofc_circle": "r.ofc_circle",
+#         "ofc_division": "r.ofc_division",
+#         "ofc_subdivision": "r.ofc_subdivision",
+#     }
+
+#     for key, column in mapping.items():
+#         if key in filters:
+#             where_clauses.append(f"{column} = %s")
+#             params.append(filters[key])
+
+#     where_sql = " WHERE " + " AND ".join(where_clauses)
+
+#     query = f"""
+#         SELECT
+#             r.mr_id, r.ofc_discom, r.ofc_zone, r.ofc_circle,
+#             r.ofc_division, r.ofc_subdivision,
+#             COUNT(*) AS billed_consumers,
+#             COUNT(*) FILTER (WHERE prsnt_mtr_status='Ok') AS ok_readings,
+#             COUNT(*) FILTER (WHERE rdng_ocr_status='Passed') AS OCRwithoutException,
+#             COUNT(*) FILTER (WHERE rdng_ocr_status='Failed') AS OCRwithException,
+#             COUNT(*) FILTER (WHERE prsnt_mtr_status='Meter Defective') AS MeterDefective,
+#             COUNT(*) FILTER (WHERE prsnt_mtr_status='Door Locked') AS DoorLocked,
+#             r.bl_agnc_name,
+#             COUNT(*) FILTER (WHERE rdng_ocr_status='Failed' AND qc_rmrk='MR Fault') AS mrFault,
+#             COUNT(*) FILTER (WHERE prsnt_rdng_ocr_excep='Image blur' AND rdng_ocr_status='Failed') AS imageBlur,
+#             COUNT(*) FILTER (WHERE prsnt_rdng_ocr_excep='Incorrect Reading' AND rdng_ocr_status='Failed') AS incorrectReading,
+#             COUNT(*) FILTER (
+#                 WHERE rdng_ocr_status='Failed'
+#                 AND (prsnt_rdng_ocr_excep='Meter Dirty' OR prsnt_rdng_ocr_excep='')
+#             ) AS meterDirty,
+#             COUNT(*) FILTER (WHERE prsnt_rdng_ocr_excep='No Exception Found' AND rdng_ocr_status='Failed') AS noExcepFound,
+#             COUNT(*) FILTER (WHERE prsnt_rdng_ocr_excep='Spoofed Image' AND rdng_ocr_status='Failed') AS spoofedImage,
+#             COUNT(*) FILTER (WHERE prsnt_rdng_ocr_excep='Invalid' AND rdng_ocr_status='Failed') AS invalidImage
+#         FROM {tablename} r
+#         {where_sql}
+#         GROUP BY
+#             r.mr_id, r.ofc_discom, r.ofc_zone, r.ofc_circle,
+#             r.ofc_division, r.ofc_subdivision, r.bl_agnc_name;
+#     """
+
+#     cursor = connection.cursor()
+#     print(
+#         "\nFINAL SQL QUERY:\n",
+#         cursor.mogrify(query, params).decode("utf-8")
+#     )
+#     cursor.execute(query, params)
+#     results = cursor.fetchall()
+#     cursor.close()
+
+#     response = []
+#     for row in results:
+#         total = row[6]
+#         ok = row[7]
+
+#         response.append({
+#             "mrid": row[0],
+#             "ofc_discom": row[1],
+#             "ofc_zone": row[2],
+#             "ofc_circle": row[3],
+#             "ofc_division": row[4],
+#             "ofc_subdivision": row[5],
+#             "billed_consumers": total,
+#             "meterdefective": row[10],
+#             "doorlocked": row[11],
+#             "agency": row[12],
+#             "OKreadings": ok,
+#             "OCRReadings": row[8] + row[13],
+#             "OCRwithException": row[9],
+#             "OKreadingspercent": round((ok / total) * 100, 2) if total else 0,
+#             "OCRReadingspercent": round((row[8] / ok) * 100, 2) if ok else 0,
+#             "OCRwithExceptionpercent": round((row[9] / ok) * 100, 2) if ok else 0,
+#             "MeterDefectivePercent": round((row[10] / total) * 100, 2) if total else 0,
+#             "DoorLockedOercent": round((row[11] / total) * 100, 2) if total else 0,
+#             "mrFault": row[13],
+#             "imageBlur": row[14],
+#             "incorrectReading": row[15],
+#             "meterDirty": row[16],
+#             "noExcepFound": row[17],
+#             "spoofedImage": row[18],
+#             "invalidImage": row[19],
+#         })
+
+#     return Response(response)
+
+from datetime import date, datetime, timedelta
+from django.db import connection
+# from rest_framework.decorators import api_view
+from rest_framework.response import Response
+
+
 @api_view(["POST"])
 def newmonthdataa(request):
     filters = request.data.get("filters", {}) or {}
 
-    # --- Determine month ---
+    # ---------------------------------------------------
+    # 1️⃣ DATE LOGIC (Range Override → Month Fallback)
+    # ---------------------------------------------------
+
+    start_date_str = filters.get("start_date")
+    end_date_str = filters.get("end_date")
+
     today = date.today()
     current_month = today.strftime("%Y-%m")
     previous_month = (today - timedelta(days=today.day)).strftime("%Y-%m")
-    selected_month = filters.get("month", current_month)
 
-    year, month = map(int, selected_month.split("-"))
-    start_date = date(year, month, 1)
-    if month == 12:
-        end_date = date(year + 1, 1, 1)
+    if start_date_str and end_date_str:
+        # ✅ Use date range from frontend
+        start_date = datetime.strptime(start_date_str, "%Y-%m-%d").date()
+        end_date = (
+            datetime.strptime(end_date_str, "%Y-%m-%d").date()
+            + timedelta(days=1)
+        )
+
+        selected_month = start_date.strftime("%Y-%m")
+
     else:
-        end_date = date(year, month + 1, 1)
+        # ✅ Fallback to full month
+        selected_month = filters.get("month", current_month)
 
-    # --- Table selection (unchanged logic) ---
+        year, month = map(int, selected_month.split("-"))
+
+        start_date = date(year, month, 1)
+
+        if month == 12:
+            end_date = date(year + 1, 1, 1)
+        else:
+            end_date = date(year, month + 1, 1)
+
+    # ---------------------------------------------------
+    # 2️⃣ TABLE SELECTION
+    # ---------------------------------------------------
+
     tablename = (
         "readingmaster"
         if selected_month in {current_month, previous_month}
         else "prevmonthsdata"
     )
 
+    # ---------------------------------------------------
+    # 3️⃣ WHERE CLAUSES
+    # ---------------------------------------------------
+
     where_clauses = [
         "r.reading_date_db >= %s",
         "r.reading_date_db < %s"
     ]
+
     params = [start_date, end_date]
 
-    # Optional filters (unchanged behavior)
     mapping = {
         "bl_agnc_name": "r.bl_agnc_name",
         "ofc_discom": "r.ofc_discom",
@@ -7205,11 +7360,16 @@ def newmonthdataa(request):
     }
 
     for key, column in mapping.items():
-        if key in filters:
+        value = filters.get(key)
+        if value:
             where_clauses.append(f"{column} = %s")
-            params.append(filters[key])
+            params.append(value)
 
     where_sql = " WHERE " + " AND ".join(where_clauses)
+
+    # ---------------------------------------------------
+    # 4️⃣ MAIN QUERY
+    # ---------------------------------------------------
 
     query = f"""
         SELECT
@@ -7240,15 +7400,22 @@ def newmonthdataa(request):
     """
 
     cursor = connection.cursor()
+
     print(
         "\nFINAL SQL QUERY:\n",
         cursor.mogrify(query, params).decode("utf-8")
     )
+
     cursor.execute(query, params)
     results = cursor.fetchall()
     cursor.close()
 
+    # ---------------------------------------------------
+    # 5️⃣ RESPONSE FORMAT
+    # ---------------------------------------------------
+
     response = []
+
     for row in results:
         total = row[6]
         ok = row[7]
@@ -12518,7 +12685,7 @@ def meter_reading_summary_new(request):
         print("Exception----------", e)
         return Response([])
 
-
+   
 # --------------------------------------------------------------------------------------------------------------------------------
 # MATERIALIZED VIEWS APIS
 @api_view(["POST"])
@@ -12576,7 +12743,7 @@ def minidashboardmonth1(request):
             SUM(Failed),
             SUM(MeterDefective),
             SUM(DoorLocked)
-        FROM combinedmonth_view
+        FROM readingmaster
         {where_clause}
         """
 
@@ -12600,6 +12767,7 @@ def minidashboardmonth1(request):
         "meterdefective": int(row[5] or 0),
         "doorlocked": int(row[6] or 0),
     })
+
 # @api_view(["POST"])
 # def dashboardagencywise1(request):
 #     today = date.today()
