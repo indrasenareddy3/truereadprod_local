@@ -1,3 +1,4 @@
+import csv
 from django.shortcuts import render
 from rest_framework.response import Response
 from rest_framework.decorators import api_view, permission_classes
@@ -2960,3 +2961,113 @@ def custom_discom_agncreports(request):
         "data" : results,
     }
     return Response(response)
+
+#Deepak
+# @api_view(['POST'])
+# def custom_consuemer_wisereports(request):
+    # print("custom_consuemer_wisereports")
+    # data = request.data
+    
+    # discom = data.get('ofc_discom')
+    # start_day = data.get('startdate')
+    # end_day = data.get('enddate')
+    # month_val = data.get('date')  # Expected: "2026-02"
+
+    # # Validation: Ensure we have the base month and days
+    # if not all([month_val, start_day, end_day]):
+    #     return Response({
+    #         "status": "error",
+    #         "message": "Missing required filters: month, start date, or end date."
+    #     }, status=status.HTTP_400_BAD_REQUEST)
+
+    # # Construct the YYYY-MM-DD strings
+    # # Since rdng_date is CharField, we match the string format exactly
+    # full_start_date = f"{month_val}-{str(start_day).zfill(2)} 00:00:00"
+    # full_end_date = f"{month_val}-{str(end_day).zfill(2)} 23:59:59"
+
+    # query = """
+    #     SELECT * FROM readingmaster 
+    #     WHERE ofc_discom = %s 
+    #     AND rdng_date >= %s 
+    #     AND rdng_date <= %s
+    #     ORDER BY rdng_date ASC
+    # """
+    # params = [discom, full_start_date, full_end_date]
+
+    # try:
+    #     with connection.cursor() as cursor:
+    #         cursor.execute(query, params)
+    #         columns = [col[0] for col in cursor.description]
+    #         results = [
+    #             dict(zip(columns, row))
+    #             for row in cursor.fetchall()
+    #         ]
+
+    #     return Response({
+    #         "status": "success",
+    #         "count": len(results),
+    #         "data": results,
+    #         "applied_range": f"{full_start_date} to {full_end_date}"
+    #     }, status=status.HTTP_200_OK)
+
+    # except Exception as e:
+    #     return Response({
+    #         "status": "error",
+    #         "message": f"Database error: {str(e)}"
+    #     }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    
+from django.http import StreamingHttpResponse
+
+class Echo:
+    def write(self, value):
+        return value
+
+@api_view(['POST'])
+def custom_consuemer_wisereports(request):
+    data = request.data
+    discom = data.get('ofc_discom')
+    month_val = data.get('date')
+    
+    start_day = str(data.get('startdate')).zfill(2)
+    end_day = str(data.get('enddate')).zfill(2)
+    
+    full_start = f"{month_val}-{start_day} 00:00:00"
+    full_end = f"{month_val}-{end_day} 23:59:59"
+    
+    # Using datetime.date for comparison to avoid the previous TypeError
+    comparison_date = datetime.strptime(f"{month_val}-{start_day}", "%Y-%m-%d").date()
+    cutoff_date = date(2025, 9, 1)
+
+    page = int(data.get('page', 1))
+    page_size = 3000  
+    offset = (page - 1) * page_size
+
+    target_table = "readingmaster" if comparison_date >= cutoff_date else "prevmonthsdata"
+
+    with connection.cursor() as cursor:
+        total_count = 0
+        if page == 1:
+            # Get total for progress calculation
+            count_query = f"SELECT COUNT(*) FROM {target_table} WHERE ofc_discom = %s AND rdng_date >= %s AND rdng_date <= %s"
+            cursor.execute(count_query, [discom, full_start, full_end])
+            total_count = cursor.fetchone()[0]
+
+        query = f"""
+                SELECT * FROM {target_table} 
+                WHERE ofc_discom = %s 
+                AND rdng_date >= %s 
+                AND rdng_date <= %s
+                LIMIT %s OFFSET %s
+            """
+        cursor.execute(query, [discom, full_start, full_end, page_size, offset])
+        
+        headers = [col[0] for col in cursor.description]
+        rows = cursor.fetchall()
+
+    return Response({
+        "data": rows,
+        "headers": headers if page == 1 else [],
+        "total_count": total_count,
+        "page": page,
+        "has_more": len(rows) == page_size
+    })

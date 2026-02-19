@@ -49,4 +49,5 @@ urlpatterns=[
     path('customdiscomlocreport/', views.custom_discom_locreports, name='customdiscomlocatreport'),    #27
     path('customdiscomdivreport/', views.custom_discom_divreports, name='customdiscomdivreport'),    #28
     path('customdiscomagncreport/', views.custom_discom_agncreports, name='customdiscomagncreport'),    #29
+    path('customconsumerwisecreport/', views.custom_consuemer_wisereports, name='customconsumerwisecreport'),    #29
     ]
