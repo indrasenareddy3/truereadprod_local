@@ -532,43 +532,6 @@ def consumers_bulk(request):
                 data["rdng_ocr_status_changed_by"] = "Backend_RERUN"
         except:
             pass
-        
-                # ---------------- METER COMPATIBILITY LOGIC ----------------
-# new logic fro exception addition in the new column
-
-        # prsnt_ocr_status = data.get("prsnt_ocr_status")
-        # ocr_md_status = data.get("ocr_md_status")
-        # kvah_status = data.get("kvah_Status")
-        # ocr_pf_status = data.get("ocr_pf_status")
-
-        # meter_status_result = "Incompatible meter"  # default
-
-        # # -------- PASSED --------
-        # if (
-        #     prsnt_ocr_status == "Passed" and
-        #     ocr_md_status == "Passed" and
-        #     (
-        #         (kvah_status is None and ocr_pf_status is None) or
-        #         (kvah_status == "Passed" and ocr_pf_status == "Passed")
-        #     )
-        # ):
-        #     meter_status_result = "Passed"
-
-        # # -------- WITH EXCEPTION --------
-        # elif (
-        #     prsnt_ocr_status == "Failed" and
-        #     ocr_md_status == "Failed" and
-        #     (
-        #         (kvah_status is None or ocr_pf_status is None) or
-        #         (kvah_status == "Failed" and ocr_pf_status == "Failed")
-        #     )
-        # ):
-        #     meter_status_result = "with exception"
-
-        # data["meter_status_result"] = meter_status_result
-
-        # if bill id is present check the consumer ac no and month
- 
         try:
             newid = (
                 Consumers.objects.filter(
@@ -700,7 +663,51 @@ def consumers_bulk(request):
             "failed_consumers": failed_consumers, "version": "28"}
     )
 
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+from django.db.models import Q
+from .models import Consumers
 
+
+@api_view(["POST"])
+def consumerscheck(request):
+
+    try:
+        cons_ids = request.data.get("cons_ids", [])
+        start_date = request.data.get("start_date")
+        end_date = request.data.get("end_date")
+
+        if not cons_ids:
+            return Response({
+                "status": False,
+                "message": "cons_ids list required"
+            })
+
+        # ---- SINGLE DB QUERY (optimized) ----
+        existing_ids = set(
+            Consumers.objects.filter(
+                cons_ac_no__in=cons_ids,
+                rdng_date__range=[start_date, end_date]
+            ).values_list("cons_ac_no", flat=True)
+        )
+
+        # ---- FIND FAILED IDS ----
+        input_ids = set(cons_ids)
+        failed_ids = list(input_ids - existing_ids)
+
+        return Response({
+            "status": True,
+            "total_requested": len(cons_ids),
+            "found_in_db": len(existing_ids),
+            "failed_ids": failed_ids
+        })
+
+    except Exception as e:
+        return Response({
+            "status": False,
+            "error": str(e)
+        })
+    
 @api_view(["GET"])
 def getconsumers(request):
     data = Consumers.objects.all().order_by("-id")

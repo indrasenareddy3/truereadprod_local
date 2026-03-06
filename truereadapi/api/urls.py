@@ -14,6 +14,7 @@ urlpatterns=[
          path('mvcards/',views.mvcards,name='getconsumers'), 
          path('getregdata/',views.getregdata,name='getconsumers'),
          path('deleteconsumers/',views.deleteconsumers,name='deleteconsumers'),
+         path('consumerscheck/',views.consumerscheck,name='consumerscheck'),
          
          
     
