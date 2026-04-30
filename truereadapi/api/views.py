@@ -429,6 +429,22 @@ def consumers_bulk(request):
         data['kvah_Status'] = data.get('kvah_Status', None)
         data['mtr_sr_no'] = data.get('mtr_sr_no', None)
 
+        #----------spoofed_status---------------
+
+        value = data.get('is_spoofed', False)
+
+        if isinstance(value, str):
+            data['is_spoofed'] = value.strip().lower() in ['true', '1', 'yes']
+        elif isinstance(value, (int, float)):
+            data['is_spoofed'] = value == 1
+        elif isinstance(value, bool):
+            data['is_spoofed'] = value
+        else:
+            data['is_spoofed'] = False
+
+
+        # -----
+
         rdng_date = data["rdng_date"]
         cons_name = data["cons_name"]
         cons_ac_no = data["cons_ac_no"]
@@ -627,7 +643,8 @@ def consumers_bulk(request):
                     newid.kvah_img == data['kvah_img'] and
                     newid.kvah_manual == data['kvah_manual'] and
                     newid.kvah_Status == data['kvah_Status'] and
-                    newid.mtr_sr_no == data['mtr_sr_no']
+                    newid.mtr_sr_no == data['mtr_sr_no'] and 
+                    newid.is_spoofed == data['is_spoofed'] 
                 ):
                     print("updatation does not takes place")
                     # return Response({"status": True, "message": "No change in Data"})
@@ -6482,8 +6499,16 @@ def newmvcheck(request):
                 exception_detail = filters.get("prsnt_rdng_ocr_excep")
                 clause_parts.append("m.rdng_ocr_status = 'Failed'")
                 if exception_detail:
-                    clause_parts.append(
-                        f"m.prsnt_rdng_ocr_excep = '{exception_detail}'")
+                    val = exception_detail.strip().lower()
+
+                    if val == "spoofed image":
+                        clause_parts.append("m.is_spoofed = TRUE")
+                    else:
+                        clause_parts.append(
+                            f"m.prsnt_rdng_ocr_excep = '{exception_detail}'"
+                        )
+                    # clause_parts.append(
+                    #     f"m.prsnt_rdng_ocr_excep = '{exception_detail}'")
         elif key == "bl_agnc_name":
             clause_parts.append(f"bl_agnc_name = '{value}'")
         # elif key == "ofc_discom":
@@ -6503,7 +6528,7 @@ def newmvcheck(request):
                m.prsnt_rdng, m.ocr_pf_status, pf_image, pf_manual_reading,
                m.cons_name, m.cons_ac_no, m.prsnt_md_rdng_ocr, m.rdng_ocr_status,
                m.rdng_img, m.prsnt_md_rdng, m.id, r."mrPhoto",
-               m.prsnt_rdng_ocr_excep, m.reading_parameter_type
+               m.prsnt_rdng_ocr_excep, m.reading_parameter_type,m.is_spoofed
         FROM {tablename} m
         LEFT JOIN meterreaderregistration r on m.mr_id=r."mrId"
         WHERE (m.rdng_ocr_status_changed_by IS NULL OR m.rdng_ocr_status_changed_by=''

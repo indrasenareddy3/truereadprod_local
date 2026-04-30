@@ -117,6 +117,9 @@ class Consumers(models.Model):
     kvah_img = models.CharField( max_length= 200, null=True,  blank=True)
     kvah_manual = models.CharField( max_length= 200, null=True,  blank=True)
     kvah_Status = models.CharField( max_length= 200, null=True,  blank=True)
+
+    #spoofed_status
+    is_spoofed = models.BooleanField(default=False)
     
 
     
