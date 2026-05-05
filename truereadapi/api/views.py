@@ -7415,14 +7415,13 @@ def newmonthdataa(request):
             COUNT(*) FILTER (WHERE prsnt_mtr_status='Door Locked') AS DoorLocked,
             r.bl_agnc_name,
             COUNT(*) FILTER (WHERE rdng_ocr_status='Failed' AND qc_rmrk='MR Fault') AS mrFault,
-            COUNT(*) FILTER (WHERE prsnt_rdng_ocr_excep='Image blur' AND rdng_ocr_status='Failed') AS imageBlur,
             COUNT(*) FILTER (WHERE prsnt_rdng_ocr_excep='Incorrect Reading' AND rdng_ocr_status='Failed') AS incorrectReading,
             COUNT(*) FILTER (
                 WHERE rdng_ocr_status='Failed'
                 AND (prsnt_rdng_ocr_excep='Meter Dirty' OR prsnt_rdng_ocr_excep='')
             ) AS meterDirty,
             COUNT(*) FILTER (WHERE prsnt_rdng_ocr_excep='No Exception Found' AND rdng_ocr_status='Failed') AS noExcepFound,
-            COUNT(*) FILTER (WHERE prsnt_rdng_ocr_excep='Spoofed Image' AND rdng_ocr_status='Failed') AS spoofedImage,
+            COUNT(*) FILTER (WHERE is_spoofed AND rdng_ocr_status='Failed') AS spoofedImage,
             COUNT(*) FILTER (WHERE prsnt_rdng_ocr_excep='Invalid' AND rdng_ocr_status='Failed') AS invalidImage
         FROM {tablename} r
         {where_sql}
@@ -7472,12 +7471,11 @@ def newmonthdataa(request):
             "MeterDefectivePercent": round((row[10] / total) * 100, 2) if total else 0,
             "DoorLockedOercent": round((row[11] / total) * 100, 2) if total else 0,
             "mrFault": row[13],
-            "imageBlur": row[14],
-            "incorrectReading": row[15],
-            "meterDirty": row[16],
-            "noExcepFound": row[17],
-            "spoofedImage": row[18],
-            "invalidImage": row[19],
+            "incorrectReading": row[14],
+            "meterDirty": row[15],
+            "noExcepFound": row[16],
+            "spoofedImage": row[17],
+            "invalidImage": row[18],
         })
 
     return Response(response)
