@@ -680,6 +680,59 @@ def consumers_bulk(request):
             "failed_consumers": failed_consumers, "version": "28"}
     )
 
+@api_view(["POST"])
+def consumers_bulk_log(request):
+    """
+    Expected payload:
+    [
+        {
+            "mr_id": "MR001",
+            "logs": "some log text"
+        },
+        {
+            "mr_id": "MR002",
+            "logs": "another log"
+        }
+    ]
+    """
+
+    data = request.data
+
+    if not isinstance(data, list):
+        return Response(
+            {"error": "Payload must be a list"},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    insert_query = """
+        INSERT INTO logs_of_mrs (mr_id, logs)
+        VALUES (%s, %s)
+    """
+
+    values = [
+        (
+            item.get("mr_id"),
+            item.get("logs")
+        )
+        for item in data
+    ]
+
+    try:
+        with connection.cursor() as cursor:
+            cursor.executemany(insert_query, values)
+
+        return Response(
+            {"message": "Logs inserted successfully"},
+            status=status.HTTP_201_CREATED
+        )
+
+    except Exception as e:
+        return Response(
+            {"error": str(e)},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
+
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from django.db.models import Q

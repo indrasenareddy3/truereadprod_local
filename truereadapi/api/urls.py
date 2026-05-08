@@ -5,6 +5,7 @@ from api import views
 urlpatterns=[
          path('consumers/',views.consumers,name='consumers'),
          path('consumers_bulk/',views.consumers_bulk,name='consumers'),
+         path('consumers_bulk_logs/',views.consumers_bulk_log,name='consumers'),
         #  path('consumers_test_new/',views.consumers_test_new,name='consumers'),
         #  path('consumers_6_2_18/',views.consumers_6_2_18,name='consumers_6_2_18'),
          path('register/',views.meterReaderRegistrationfun,name='consumers'),
