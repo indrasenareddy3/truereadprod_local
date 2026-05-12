@@ -428,6 +428,12 @@ def consumers_bulk(request):
         data['kvah_manual'] = data.get('kvah_manual', None)
         data['kvah_Status'] = data.get('kvah_Status', None)
         data['mtr_sr_no'] = data.get('mtr_sr_no', None)
+        data['ekwh_img'] = data.get('ekwh_img', None)
+        data['ekwh_ocr_rdng'] = data.get('ekwh_ocr_rdng', None)
+        data['ekwh_manual_rdng'] = data.get('ekwh_manual_rdng', None)
+        data['ekvah_img'] = data.get('ekvah_img', None)
+        data['ekvah_ocr_rdng'] = data.get('ekvah_ocr_rdng', None)
+        data['ekvah_manual_rdng'] = data.get('ekvah_manual_rdng', None)
 
         #----------spoofed_status---------------
 
@@ -441,6 +447,9 @@ def consumers_bulk(request):
             data['is_spoofed'] = value
         else:
             data['is_spoofed'] = False
+
+        if data['is_spoofed']:
+            data['prsnt_rdng_ocr_excep'] = 'Spoofed Image'
 
 
         # -----
@@ -644,7 +653,13 @@ def consumers_bulk(request):
                     newid.kvah_manual == data['kvah_manual'] and
                     newid.kvah_Status == data['kvah_Status'] and
                     newid.mtr_sr_no == data['mtr_sr_no'] and 
-                    newid.is_spoofed == data['is_spoofed'] 
+                    newid.is_spoofed == data['is_spoofed'] and
+                    newid.ekwh_img == data['ekwh_img'] and
+                    newid.ekwh_ocr_rdng == data['ekwh_ocr_rdng'] and
+                    newid.ekwh_manual_rdng == data['ekwh_manual_rdng'] and
+                    newid.ekvah_img == data['ekvah_img'] and
+                    newid.ekvah_ocr_rdng == data['ekvah_ocr_rdng'] and
+                    newid.ekvah_manual_rdng == data['ekvah_manual_rdng'] 
                 ):
                     print("updatation does not takes place")
                     # return Response({"status": True, "message": "No change in Data"})
@@ -7463,7 +7478,7 @@ def newmonthdataa(request):
             COUNT(*) AS billed_consumers,
             COUNT(*) FILTER (WHERE prsnt_mtr_status='Ok') AS ok_readings,
             COUNT(*) FILTER (WHERE rdng_ocr_status='Passed') AS OCRwithoutException,
-            COUNT(*) FILTER (WHERE rdng_ocr_status='Failed') AS OCRwithException,
+            COUNT(*) FILTER (WHERE rdng_ocr_status='Failed' ) AS OCRwithException,
             COUNT(*) FILTER (WHERE prsnt_mtr_status='Meter Defective') AS MeterDefective,
             COUNT(*) FILTER (WHERE prsnt_mtr_status='Door Locked') AS DoorLocked,
             r.bl_agnc_name,
@@ -7474,7 +7489,7 @@ def newmonthdataa(request):
                 AND (prsnt_rdng_ocr_excep='Meter Dirty' OR prsnt_rdng_ocr_excep='')
             ) AS meterDirty,
             COUNT(*) FILTER (WHERE prsnt_rdng_ocr_excep='No Exception Found' AND rdng_ocr_status='Failed') AS noExcepFound,
-            COUNT(*) FILTER (WHERE is_spoofed AND rdng_ocr_status='Failed') AS spoofedImage,
+            COUNT(*) FILTER (WHERE prsnt_rdng_ocr_excep ='Spoofed Image' AND is_spoofed AND rdng_ocr_status='Failed') AS spoofedImage,
             COUNT(*) FILTER (WHERE prsnt_rdng_ocr_excep='Invalid' AND rdng_ocr_status='Failed') AS invalidImage
         FROM {tablename} r
         {where_sql}

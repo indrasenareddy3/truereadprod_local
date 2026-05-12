@@ -120,6 +120,15 @@ class Consumers(models.Model):
 
     #spoofed_status
     is_spoofed = models.BooleanField(default=False)
+
+    #ekwh and ekvah data
+    ekwh_img = models.CharField( max_length=300, null=True, blank=True)
+    ekwh_ocr_rdng = models.CharField( max_length=300, null=True, blank=True)
+    ekwh_manual_rdng = models.CharField( max_length=300, null=True, blank=True)
+    ekvah_img = models.CharField( max_length=300, null=True, blank=True)
+    ekvah_ocr_rdng = models.CharField( max_length=300, null=True, blank=True)
+    ekvah_manual_rdng = models.CharField( max_length=300, null=True, blank=True)
+ 
     
 
     
