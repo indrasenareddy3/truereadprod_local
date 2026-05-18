@@ -2334,6 +2334,7 @@ def custom_sbpdcl_mrreports(request):
     req_division = data.get("division")
     req_subdivision = data.get("subdivision")
     req_section = data.get("section")
+    req_mr_id = data.get("mr_id")
 
     if not start_date or not end_date:
         return Response({"error": "start_date and end_date are required"}, status=400)
@@ -2367,7 +2368,10 @@ def custom_sbpdcl_mrreports(request):
         # print("++++++++++++++++",req_section)
         clause += " AND ofc_section = %s "
         params.append(req_section)
-
+    
+    if req_mr_id:
+        clause += " AND mr_id = %s "
+        params.append(req_mr_id)
     # 4. Save parameters for the Count Query (before adding limit/offset)
     count_params = list(params)
 
@@ -2508,7 +2512,11 @@ def reading_details_by_mrid(request):
                prsnt_mtr_status AS meter_status,
                rdng_ocr_status AS ocr_status,
                prsnt_ocr_rdng AS ocr_reading,
-               prsnt_rdng AS manual_reading
+               prsnt_rdng AS manual_reading,
+               pf_image,
+               md_img,
+               kvah_img,
+               con_trf_cat
         FROM readingmaster
         WHERE {where_clause}
         ORDER BY reading_date_db DESC
