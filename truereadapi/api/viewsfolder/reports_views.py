@@ -2370,8 +2370,9 @@ def custom_sbpdcl_mrreports(request):
         params.append(req_section)
     
     if req_mr_id:
-        clause += " AND mr_id = %s "
-        params.append(req_mr_id)
+        clause += " AND CAST(mr_id AS TEXT) ILIKE %s "
+        params.append(f"%{req_mr_id}%")
+ 
     # 4. Save parameters for the Count Query (before adding limit/offset)
     count_params = list(params)
 
