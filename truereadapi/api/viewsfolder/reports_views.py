@@ -2412,7 +2412,7 @@ def custom_sbpdcl_mrreports(request):
                 ROUND(100.0 * Passed_count / NULLIF(ok_count, 0), 2) AS pct_ocr_without_exception,
                 Failed_count,
                 ROUND(100.0 * Failed_count / NULLIF(ok_count, 0), 2) AS pct_ocr_with_exception
-            FROM stats ORDER BY mr_id LIMIT %s OFFSET %s;
+            FROM stats ORDER BY mr_id DESC LIMIT %s OFFSET %s;
     """
 
     cursor.execute(query, params)
