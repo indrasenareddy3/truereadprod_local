@@ -6553,8 +6553,6 @@ def newmvcheck(request):
             clause_parts.append(f"m.mr_id = '{value}'")
         elif key == "prsnt_mtr_status":
             clause_parts.append(f"m.prsnt_mtr_status = '{value}'")
-            if value == "Ok":
-                clause_parts.append("m.reading_parameter_type IS NULL")
         elif key == "reading_parameter_type":
             clause_parts.append(f"m.reading_parameter_type = '{value}'")
             clause_parts.append("m.rdng_ocr_status = 'Failed'")
@@ -6586,6 +6584,8 @@ def newmvcheck(request):
         elif key == "ofc_discom":
             if value and value.upper() != "ALL":
                 clause_parts.append(f"ofc_discom = '{value}'")
+
+    clause_parts.append("m.reading_parameter_type IS NULL")
 
     clause = " AND ".join(clause_parts)
     clause = f" AND {clause}" if clause else ""

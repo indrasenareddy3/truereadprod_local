@@ -2386,6 +2386,8 @@ def custom_sbpdcl_mrreports(request):
             WITH stats AS (
                 SELECT
                     mr_id,
+                    ofc_division,
+                    ofc_subdivision,
                     COUNT(*) AS total_readings,
                     COUNT(*) FILTER (WHERE prsnt_mtr_status = 'Ok') AS ok_count,
                     COUNT(*) FILTER (WHERE prsnt_mtr_status = 'Meter Defective') AS MD_count,
@@ -2397,10 +2399,12 @@ def custom_sbpdcl_mrreports(request):
                   AND reading_date_db::date BETWEEN %s AND %s 
                   AND mr_id <> '' AND LENGTH(mr_id) > 5 
                   {clause} 
-                GROUP BY mr_id
-            )
+                GROUP BY mr_id,ofc_division,ofc_subdivision
+            )   
             SELECT
                 mr_id,
+                ofc_division,
+                ofc_subdivision,
                 total_readings,
                 ok_count,
                 ROUND(100.0 * ok_count / NULLIF(total_readings, 0), 2) AS pct_ok,
@@ -2422,7 +2426,7 @@ def custom_sbpdcl_mrreports(request):
     final_sql = query
     for p in params:
         final_sql = final_sql.replace("%s", f"'{p}'", 1)
-    # print("Query:-->", final_sql)
+    print("Query:-->", final_sql)
 
     # 7. Count Query (Using the specific count_params list)
     count_sql = f"""
@@ -2450,6 +2454,415 @@ def custom_sbpdcl_mrreports(request):
         "data": results,
     })
 
+#indra-sbpdcl
+# indra-sbpdcl subdivision reports
+
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+from django.db import connection
+
+
+
+@api_view(['POST'])
+def custom_sbpdcl_subdivision_reports(request):
+    try:
+        data = request.data
+
+        start_date = data.get("start_date")
+        end_date = data.get("end_date")
+
+        page = int(data.get("page", 1))
+        pagesize = int(data.get("pagesize", 20))
+
+        # Default Discom
+        ofc_discom = (
+            data.get("discom")
+            or data.get("ofc_discom")
+            or "SBPDCL"
+        )
+
+        req_zone = data.get("zone")
+        req_circle = data.get("circle")
+        req_division = data.get("division")
+        req_subdivision = data.get("subdivision")
+        req_subdivision_search = data.get("subdivision_search")
+        req_section = data.get("section")
+        req_mr_id = data.get("mr_id")
+
+        if not start_date or not end_date:
+            return Response(
+                {
+                    "status": False,
+                    "message": "start_date and end_date are required"
+                },
+                status=400
+            )
+
+        if page < 1:
+            page = 1
+
+        if pagesize < 1:
+            pagesize = 20
+
+        offset = (page - 1) * pagesize
+
+        table_name = "readingmaster"
+
+        clause = ""
+        params = [ofc_discom, start_date, end_date]
+
+        if req_zone:
+            clause += " AND ofc_zone = %s "
+            params.append(req_zone)
+
+        if req_circle:
+            clause += " AND ofc_circle = %s "
+            params.append(req_circle)
+
+        if req_division:
+            clause += " AND ofc_division = %s "
+            params.append(req_division)
+
+        if req_subdivision:
+            clause += " AND ofc_subdivision = %s "
+            params.append(req_subdivision)
+
+        # Search subdivision filter
+        if req_subdivision_search:
+            clause += " AND ofc_subdivision ILIKE %s "
+            params.append(f"%{req_subdivision_search}%")
+
+        if req_section:
+            clause += " AND ofc_section = %s "
+            params.append(req_section)
+
+        if req_mr_id:
+            clause += " AND CAST(mr_id AS TEXT) ILIKE %s "
+            params.append(f"%{req_mr_id}%")
+
+        count_params = list(params)
+
+
+        params.extend([pagesize, offset])
+
+        query = f"""
+            WITH stats AS (
+                SELECT
+                    ofc_subdivision,
+                    COUNT(*) AS total_readings,
+                    COUNT(*) FILTER (
+                        WHERE prsnt_mtr_status = 'Ok'
+                    ) AS ok_count,
+                    COUNT(*) FILTER (
+                        WHERE prsnt_mtr_status = 'Meter Defective'
+                    ) AS MD_count,
+                    COUNT(*) FILTER (
+                        WHERE prsnt_mtr_status = 'Door Locked'
+                    ) AS DL_count,
+                    COUNT(*) FILTER (
+                        WHERE rdng_ocr_status = 'Passed'
+                          AND prsnt_mtr_status = 'Ok'
+                    ) AS Passed_count,
+                    COUNT(*) FILTER (
+                        WHERE rdng_ocr_status = 'Failed'
+                          AND prsnt_mtr_status = 'Ok'
+                    ) AS Failed_count
+                FROM {table_name}
+                WHERE ofc_discom = %s
+                  AND reading_date_db::date BETWEEN %s AND %s
+                  AND ofc_subdivision IS NOT NULL
+                  AND ofc_subdivision <> ''
+                  {clause}
+                GROUP BY ofc_subdivision
+            )
+            SELECT
+                ofc_subdivision,
+                total_readings,
+                ok_count,
+                ROUND(
+                    100.0 * ok_count / NULLIF(total_readings, 0),
+                    2
+                ) AS pct_ok,
+                MD_count,
+                ROUND(
+                    100.0 * MD_count / NULLIF(total_readings, 0),
+                    2
+                ) AS pct_meter_defective,
+                DL_count,
+                ROUND(
+                    100.0 * DL_count / NULLIF(total_readings, 0),
+                    2
+                ) AS pct_door_locked,
+                Passed_count,
+                ROUND(
+                    100.0 * Passed_count / NULLIF(ok_count, 0),
+                    2
+                ) AS pct_ocr_without_exception,
+                Failed_count,
+                ROUND(
+                    100.0 * Failed_count / NULLIF(ok_count, 0),
+                    2
+                ) AS pct_ocr_with_exception
+            FROM stats
+            ORDER BY ofc_subdivision DESC
+            LIMIT %s OFFSET %s;
+        """
+
+        cursor = connection.cursor()
+        cursor.execute(query, params)
+
+        results = dictfetchall(cursor)
+
+        # =====================================================
+        # 8. Count Query
+        # =====================================================
+        count_query = f"""
+            SELECT COUNT(*)
+            FROM (
+                SELECT ofc_subdivision
+
+                FROM {table_name}
+
+                WHERE ofc_discom = %s
+                  AND reading_date_db::date BETWEEN %s AND %s
+                  AND ofc_subdivision IS NOT NULL
+                  AND ofc_subdivision <> ''
+                  {clause}
+
+                GROUP BY ofc_subdivision
+            ) AS t;
+        """
+
+        cursor.execute(count_query, count_params)
+
+        total_count = cursor.fetchone()[0]
+
+        total_pages = (
+            (total_count + pagesize - 1) // pagesize
+            if pagesize > 0 else 1
+        )
+
+        # =====================================================
+        # 9. Final Response
+        # =====================================================
+        return Response({
+            "status": True,
+            "page": page,
+            "pagesize": pagesize,
+            "total_pages": total_pages,
+            "total_records": total_count,
+            "data_count": len(results),
+            "data": results
+        })
+
+    except Exception as e:
+        return Response(
+            {
+                "status": False,
+                "message": str(e)
+            },
+            status=500
+        )
+    
+
+# indra-sbpdcl
+@api_view(["POST"])
+def subdivision_reading_details(request):
+
+
+    data = request.data
+
+    ofc_subdivision = data.get("subdivision") or data.get("ofc_subdivision")
+
+    prsnt_mtr_status = (
+        data.get("prsnt_mtr_status")
+        or data.get("prsnt_meter_status")
+    )
+
+    rdng_ocr_status = (
+        data.get("rdng_ocr_status")
+        or data.get("ocr_status")
+    )
+
+    start_date = data.get("start_date")
+    end_date = data.get("end_date")
+
+    page = int(data.get("page", 1))
+    pagesize = int(data.get("pagesize", 20))
+
+    offset = (page - 1) * pagesize
+
+
+    prsnt_mtr_status = (
+        prsnt_mtr_status.strip()
+        if isinstance(prsnt_mtr_status, str)
+        else None
+    )
+
+    rdng_ocr_status = (
+        rdng_ocr_status.strip()
+        if isinstance(rdng_ocr_status, str)
+        else None
+    )
+
+
+    if not ofc_subdivision:
+        return Response(
+            {
+                "status": False,
+                "message": "subdivision is required"
+            },
+            status=400
+        )
+
+    if not start_date or not end_date:
+        return Response(
+            {
+                "status": False,
+                "message": "start_date and end_date are required"
+            },
+            status=400
+        )
+
+    try:
+        sd = datetime.strptime(start_date, "%Y-%m-%d").date()
+        ed = datetime.strptime(end_date, "%Y-%m-%d").date()
+
+    except ValueError:
+        return Response(
+            {
+                "status": False,
+                "message": "Dates must be YYYY-MM-DD"
+            },
+            status=400
+        )
+
+    if sd > ed:
+        return Response(
+            {
+                "status": False,
+                "message": "start_date cannot be after end_date"
+            },
+            status=400
+        )
+
+
+    cursor = connection.cursor()
+
+
+    where_conditions = [
+        "ofc_subdivision = %s",
+        "reading_date_db::date BETWEEN %s AND %s"
+    ]
+
+    params = [
+        ofc_subdivision,
+        start_date,
+        end_date
+    ]
+
+    if prsnt_mtr_status:
+        where_conditions.append(
+            "prsnt_mtr_status = %s"
+        )
+        params.append(prsnt_mtr_status)
+
+    if rdng_ocr_status:
+        where_conditions.append(
+            "rdng_ocr_status = %s"
+        )
+        params.append(rdng_ocr_status)
+
+    where_clause = " AND ".join(where_conditions)
+
+    count_query = f"""
+        SELECT COUNT(*)
+        FROM readingmaster
+        WHERE {where_clause}
+    """
+
+    cursor.execute(count_query, params)
+
+    total_count = cursor.fetchone()[0]
+
+    if total_count == 0:
+
+        print(
+            "NO DATA SQL:",
+            cursor.mogrify(count_query, params).decode()
+        )
+        return Response({
+            "status": True,
+            "message": "No data found",
+            "data": []
+        })
+
+    total_pages = (
+        (total_count + pagesize - 1) // pagesize
+    )
+
+    query = f"""
+        SELECT
+            rdng_date AS date,
+            mr_id,
+            mr_ph_no AS mobile_number,
+            con_mtr_sl_no AS meter_slno,
+            cons_ac_no AS consumer_id,
+            geo_lat,
+            geo_long,
+            rdng_img AS reading_image,
+            prsnt_mtr_status AS meter_status,
+            rdng_ocr_status AS ocr_status,
+            prsnt_ocr_rdng AS ocr_reading,
+            prsnt_rdng AS manual_reading,
+            prsnt_md_rdng AS md_manual_reading,
+            pf_manual_reading AS pf_manual_reading,
+            kvah_manual AS Kvah_manual_reading,
+            pf_image,
+            md_img,
+            kvah_img,
+            con_trf_cat,
+            ofc_zone,
+            ofc_circle,
+            ofc_division,
+            ofc_subdivision,
+            ofc_section
+        FROM readingmaster
+        WHERE {where_clause}
+        ORDER BY reading_date_db DESC
+        LIMIT %s OFFSET %s
+    """
+
+    final_params = params + [pagesize, offset]
+
+    cursor.execute(query, final_params)
+
+    print(
+        "\nFINAL SQL:\n",
+        cursor.mogrify(query, final_params).decode()
+    )
+
+    columns = [col[0] for col in cursor.description]
+    rows = cursor.fetchall()
+
+    result = [
+        dict(zip(columns, row))
+        for row in rows
+    ]
+
+    return Response({
+        "status": True,
+        "message": f"{len(result)} records fetched",
+
+        "subdivision": ofc_subdivision,
+
+        "total_records": total_count,
+        "total_pages": total_pages,
+
+        "page": page,
+        "pagesize": pagesize,
+        "data": result
+    })
 
 
 # indra-sbpdcl
@@ -2514,6 +2927,9 @@ def reading_details_by_mrid(request):
                rdng_ocr_status AS ocr_status,
                prsnt_ocr_rdng AS ocr_reading,
                prsnt_rdng AS manual_reading,
+               prsnt_md_rdng AS md_manual_reading,
+               pf_manual_reading AS pf_manual_reading,
+               kvah_manual AS Kvah_manual_reading,
                pf_image,
                md_img,
                kvah_img,
