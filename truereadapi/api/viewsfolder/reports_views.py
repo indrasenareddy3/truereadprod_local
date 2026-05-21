@@ -2454,7 +2454,220 @@ def custom_sbpdcl_mrreports(request):
         "data": results,
     })
 
-#indra-sbpdcl
+@api_view(['POST'])
+def custom_sbpdcl_category_reports(request):
+    data = request.data
+
+    # =========================
+    # INPUTS
+    # =========================
+    start_date = data.get("start_date")
+    end_date = data.get("end_date")
+
+    page = int(data.get("page", 1))
+    pagesize = int(data.get("pagesize", 20))
+
+    ofc_discom = data.get("discom") or data.get("ofc_discom") or "SBPDCL"
+
+    req_zone = data.get("zone")
+    req_circle = data.get("circle")
+    req_division = data.get("division")
+    req_subdivision = data.get("subdivision")
+    req_section = data.get("section")
+
+    req_category = data.get("con_trf_cat")
+    con_trf_cat = data.get("con_trf_cat")
+
+    if not start_date or not end_date:
+        return Response(
+            {"error": "start_date and end_date are required"},
+            status=400
+        )
+
+    offset = (page - 1) * pagesize
+
+    table_name = "readingmaster"
+
+    # =========================
+    # DYNAMIC FILTERS
+    # =========================
+    clause = ""
+    params = [ofc_discom, start_date, end_date]
+
+    if req_zone:
+        clause += " AND ofc_zone = %s "
+        params.append(req_zone)
+
+    if req_circle:
+        clause += " AND ofc_circle = %s "
+        params.append(req_circle)
+
+    if req_division:
+        clause += " AND ofc_division = %s "
+        params.append(req_division)
+
+    if req_subdivision:
+        clause += " AND ofc_subdivision = %s "
+        params.append(req_subdivision)
+
+    if req_section:
+        clause += " AND ofc_section = %s "
+        params.append(req_section)
+
+    # CATEGORY FILTER
+    if req_category:
+        clause += " AND con_trf_cat = %s "
+        params.append(req_category)
+
+    if con_trf_cat:
+        clause += " AND con_trf_cat = %s "
+        params.append(con_trf_cat)
+
+    # SAVE FOR COUNT
+    count_params = list(params)
+
+    # PAGINATION
+    params.extend([pagesize, offset])
+
+    cursor = connection.cursor()
+
+    # =========================
+    # MAIN QUERY
+    # =========================
+    query = f"""
+        WITH stats AS (
+            SELECT
+                con_trf_cat,
+
+                COUNT(*) AS total_readings,
+
+                -- OK Meter Status
+                COUNT(*) FILTER (
+                    WHERE prsnt_mtr_status = 'Ok'
+                ) AS ok_count,
+
+                -- OCR WITHOUT EXCEPTION
+                COUNT(*) FILTER (
+                    WHERE prsnt_rdng_ocr_excep IS NULL
+                       OR TRIM(prsnt_rdng_ocr_excep) = ''
+                ) AS ocr_without_exception_count,
+
+                -- INCORRECT READING
+                COUNT(*) FILTER (
+                    WHERE prsnt_rdng_ocr_excep = 'Incorrect Reading'
+                ) AS incorrect_reading_count,
+
+                -- SPOOFED IMAGE
+                COUNT(*) FILTER (
+                    WHERE prsnt_rdng_ocr_excep = 'Spoofed Image'
+                ) AS spoofed_image_count,
+
+                -- INVALID IMAGE
+                COUNT(*) FILTER (
+                    WHERE prsnt_rdng_ocr_excep = 'Invalid'
+                ) AS invalid_image_count
+
+            FROM {table_name}
+
+            WHERE ofc_discom = %s
+              AND reading_date_db::date BETWEEN %s AND %s
+
+              AND con_trf_cat IS NOT NULL
+              AND con_trf_cat <> ''
+
+              {clause}
+
+            GROUP BY con_trf_cat
+        )
+
+        SELECT
+            con_trf_cat,
+
+            total_readings,
+
+            -- OK COUNT
+            ok_count,
+            ROUND(
+                100.0 * ok_count /
+                NULLIF(total_readings, 0), 2
+            ) AS pct_ok,
+
+            -- OCR WITHOUT EXCEPTION
+            ocr_without_exception_count,
+            ROUND(
+                100.0 * ocr_without_exception_count /
+                NULLIF(total_readings, 0), 2
+            ) AS pct_ocr_without_exception,
+
+            -- INCORRECT READING
+            incorrect_reading_count,
+            ROUND(
+                100.0 * incorrect_reading_count /
+                NULLIF(total_readings, 0), 2
+            ) AS pct_incorrect_reading,
+
+            -- SPOOFED IMAGE
+            spoofed_image_count,
+            ROUND(
+                100.0 * spoofed_image_count /
+                NULLIF(total_readings, 0), 2
+            ) AS pct_spoofed_image,
+
+            -- INVALID IMAGE
+            invalid_image_count,
+            ROUND(
+                100.0 * invalid_image_count /
+                NULLIF(total_readings, 0), 2
+            ) AS pct_invalid_image
+
+        FROM stats
+
+        ORDER BY con_trf_cat ASC
+
+        LIMIT %s OFFSET %s;
+    """
+
+    cursor.execute(query, params)
+
+    results = dictfetchall(cursor)
+
+    # =========================
+    # COUNT QUERY
+    # =========================
+    count_sql = f"""
+        SELECT COUNT(*)
+        FROM (
+            SELECT con_trf_cat
+
+            FROM {table_name}
+
+            WHERE ofc_discom = %s
+              AND reading_date_db::date BETWEEN %s AND %s
+
+              AND con_trf_cat IS NOT NULL
+              AND con_trf_cat <> ''
+
+              {clause}
+
+            GROUP BY con_trf_cat
+        ) AS t
+    """
+
+    cursor.execute(count_sql, count_params)
+
+    total_count = cursor.fetchone()[0]
+
+    total_pages = (total_count + pagesize - 1) // pagesize
+
+    return Response({
+        "status": True,
+        "page": page,
+        "pagesize": pagesize,
+        "total_pages": total_pages,
+        "total_records": total_count,
+        "data_count": len(results),
+        "data": results,
+    })#indra-sbpdcl
 # indra-sbpdcl subdivision reports
 
 from rest_framework.decorators import api_view
@@ -2956,6 +3169,213 @@ def reading_details_by_mrid(request):
         "data": data
     })
 
+@api_view(["POST"])
+def reading_details_by_category(request):
+
+    con_trf_cat = request.data.get("con_trf_cat")
+
+    prsnt_mtr_status = (
+        request.data.get("prsnt_mtr_status")
+        or request.data.get("prsnt_meter_status")
+    )
+
+    # OCR EXCEPTION FIELD
+    prsnt_rdng_ocr_excep = (
+        request.data.get("prsnt_rdng_ocr_excep")
+        or request.data.get("ocr_exception")
+    )
+
+    # CLEAN VALUES
+    prsnt_mtr_status = (
+        prsnt_mtr_status.strip()
+        if isinstance(prsnt_mtr_status, str)
+        else None
+    )
+
+    prsnt_rdng_ocr_excep = (
+        prsnt_rdng_ocr_excep.strip()
+        if isinstance(prsnt_rdng_ocr_excep, str)
+        else None
+    )
+
+    start_date = request.data.get("start_date")
+    end_date = request.data.get("end_date")
+
+    pagesize = int(request.data.get("pagesize", 20))
+    page = int(request.data.get("page", 1))
+
+    offset = (page - 1) * pagesize
+
+    # =========================
+    # VALIDATIONS
+    # =========================
+    if not con_trf_cat:
+        return Response(
+            {
+                "status": False,
+                "message": "con_trf_cat is required",
+            },
+            status=400,
+        )
+
+    if not start_date or not end_date:
+        return Response(
+            {
+                "status": False,
+                "message": "start_date and end_date are required",
+            },
+            status=400,
+        )
+
+    cursor = connection.cursor()
+
+    # =========================
+    # WHERE CONDITIONS
+    # =========================
+    where_conditions = [
+        "con_trf_cat = %s",
+        "reading_date_db::date BETWEEN %s AND %s",
+    ]
+
+    params = [con_trf_cat, start_date, end_date]
+
+    # =========================
+    # METER STATUS FILTER
+    # =========================
+    if prsnt_mtr_status:
+        where_conditions.append("prsnt_mtr_status = %s")
+        params.append(prsnt_mtr_status)
+
+    # =========================
+    # OCR EXCEPTION FILTER
+    # =========================
+    if prsnt_rdng_ocr_excep is not None:
+
+        # CASE 1: OCR WITHOUT EXCEPTION
+        if prsnt_rdng_ocr_excep == "":
+            where_conditions.append("""
+                (
+                    prsnt_rdng_ocr_excep IS NULL
+                    OR TRIM(prsnt_rdng_ocr_excep) = ''
+                )
+            """)
+
+        # CASE 2: SPECIFIC OCR EXCEPTION
+        else:
+            where_conditions.append(
+                "prsnt_rdng_ocr_excep = %s"
+            )
+
+            params.append(prsnt_rdng_ocr_excep)
+
+    # IMPORTANT
+    where_clause = " AND ".join(where_conditions)
+
+    # =========================
+    # COUNT QUERY
+    # =========================
+    count_query = f"""
+        SELECT COUNT(*)
+        FROM readingmaster
+        WHERE {where_clause}
+    """
+
+    cursor.execute(count_query, params)
+
+    total_count = cursor.fetchone()[0]
+
+    total_pages = (
+        (total_count + pagesize - 1) // pagesize
+        if pagesize > 0
+        else 1
+    )
+
+    # =========================
+    # MAIN QUERY
+    # =========================
+    query = f"""
+        SELECT
+            rdng_date AS date,
+            mr_id,
+            mr_ph_no AS mobile_number,
+            con_mtr_sl_no AS meter_slno,
+            cons_ac_no AS consumer_id,
+            geo_lat,
+            geo_long,
+            rdng_img AS reading_image,
+
+            prsnt_mtr_status AS meter_status,
+
+            prsnt_rdng_ocr_excep AS ocr_exception,
+
+            prsnt_ocr_rdng AS ocr_reading,
+            prsnt_rdng AS manual_reading,
+
+            pf_image,
+            md_img,
+            kvah_img,
+
+            con_trf_cat
+
+        FROM readingmaster
+
+        WHERE {where_clause}
+
+        ORDER BY reading_date_db DESC
+
+        LIMIT %s OFFSET %s
+    """
+
+    final_params = params + [pagesize, offset]
+
+    cursor.execute(query, final_params)
+
+    columns = [col[0] for col in cursor.description]
+
+    data = [
+        dict(zip(columns, row))
+        for row in cursor.fetchall()
+    ]
+
+    return Response({
+        "status": True,
+        "message": f"{len(data)} records fetched",
+        "con_trf_cat": con_trf_cat,
+        "total_records": total_count,
+        "total_pages": total_pages,
+        "page": page,
+        "pagesize": pagesize,
+        "data": data,
+    })
+@api_view(["POST"])
+def category_search(request):
+
+    search = request.data.get("search", "")
+    start_date = request.data.get("start_date")
+    end_date = request.data.get("end_date")
+
+    cursor = connection.cursor()
+
+    query = """
+        SELECT DISTINCT con_trf_cat
+        FROM readingmaster
+        WHERE reading_date_db::date BETWEEN %s AND %s
+          AND con_trf_cat ILIKE %s
+          AND con_trf_cat IS NOT NULL
+          AND con_trf_cat <> ''
+        ORDER BY con_trf_cat
+        LIMIT 20
+    """
+
+    cursor.execute(query, [
+        start_date,
+        end_date,
+        f"%{search}%"
+    ])
+
+    data = [row[0] for row in cursor.fetchall()]
+
+    return Response(data)
 
 #sbpdcl
 # @api_view(["POST"])
