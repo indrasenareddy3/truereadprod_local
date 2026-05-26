@@ -6585,7 +6585,7 @@ def newmvcheck(request):
             if value and value.upper() != "ALL":
                 clause_parts.append(f"ofc_discom = '{value}'")
 
-    clause_parts.append("(m.reading_parameter_type IS NULL OR m.reading_parameter_type = '')")
+    # clause_parts.append("(m.reading_parameter_type IS NULL OR m.reading_parameter_type = '')")
 
     clause = " AND ".join(clause_parts)
     clause = f" AND {clause}" if clause else ""
