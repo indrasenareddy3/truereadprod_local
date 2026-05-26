@@ -6593,20 +6593,53 @@ def newmvcheck(request):
     tablename = "readingmaster"  # Adjust if needed
 
     # Base SELECT
-    query = f"""
-        SELECT m.con_mtr_sl_no, m.mr_id as "mrId", m.rdng_date, m.prsnt_mtr_status, m.prsnt_ocr_rdng,
-               m.prsnt_rdng, m.ocr_pf_status, pf_image, pf_manual_reading,
-               m.cons_name, m.cons_ac_no, m.prsnt_md_rdng_ocr, m.rdng_ocr_status,
-               m.rdng_img, m.prsnt_md_rdng, m.id, r."mrPhoto",
-               m.prsnt_rdng_ocr_excep, m.reading_parameter_type,m.is_spoofed
-        FROM {tablename} m
-        LEFT JOIN meterreaderregistration r on m.mr_id=r."mrId"
-        WHERE (m.rdng_ocr_status_changed_by IS NULL OR m.rdng_ocr_status_changed_by=''
-               OR m.rdng_ocr_status_changed_by ILIKE '%vapp%' OR m.qc_done != 'byLambda')
-        AND m.rdng_img != '' {clause}
-        ORDER BY m.rdng_date {orderby}
-    """
+    # query = f"""
+    #     SELECT m.con_mtr_sl_no, m.mr_id as "mrId", m.rdng_date, m.prsnt_mtr_status, m.prsnt_ocr_rdng,
+    #            m.prsnt_rdng, m.ocr_pf_status, pf_image, pf_manual_reading,
+    #            m.cons_name, m.cons_ac_no, m.prsnt_md_rdng_ocr, m.rdng_ocr_status,
+    #            m.rdng_img, m.prsnt_md_rdng, m.id, r."mrPhoto",
+    #            m.prsnt_rdng_ocr_excep, m.reading_parameter_type,m.is_spoofed,m.ofc_division
+    #     FROM {tablename} m
+    #     LEFT JOIN meterreaderregistration r on m.mr_id=r."mrId"
+    #     WHERE (m.rdng_ocr_status_changed_by IS NULL OR m.rdng_ocr_status_changed_by=''
+    #            OR m.rdng_ocr_status_changed_by ILIKE '%vapp%' OR m.qc_done != 'byLambda')
+    #     AND m.rdng_img != '' {clause}
+    #     ORDER BY m.rdng_date {orderby}
+    # """
 
+    query = f"""
+        SELECT m.con_mtr_sl_no, m.mr_id as "mrId", m.rdng_date, 
+            m.prsnt_mtr_status, m.prsnt_ocr_rdng,
+            m.prsnt_rdng, m.ocr_pf_status, pf_image, pf_manual_reading,
+            m.cons_name, m.cons_ac_no, m.prsnt_md_rdng_ocr, 
+            m.rdng_ocr_status,
+            m.rdng_img, m.prsnt_md_rdng, m.id, r."mrPhoto",
+            m.prsnt_rdng_ocr_excep, 
+            m.reading_parameter_type,
+            m.is_spoofed,
+            m.ofc_division
+        FROM {tablename} m
+        LEFT JOIN meterreaderregistration r 
+            ON m.mr_id = r."mrId"
+        WHERE (
+                m.rdng_ocr_status_changed_by IS NULL 
+                OR m.rdng_ocr_status_changed_by = ''
+                OR m.rdng_ocr_status_changed_by ILIKE '%vapp%'
+                OR m.qc_done != 'byLambda'
+            )
+        AND m.rdng_img != '' 
+        {clause}
+        ORDER BY
+            CASE 
+                WHEN m.reading_date_db = CURRENT_DATE THEN 0
+                ELSE 1
+            END,
+            CASE 
+                WHEN m.ofc_division ILIKE '%BHAGALPUR%' THEN 0
+                ELSE 1
+            END,
+            m.reading_date_db DESC
+    """
     # Only apply LIMIT/OFFSET when NOT exporting all
     if not export_all and pagesize:
         query += f" LIMIT {pagesize} OFFSET {offset}"
