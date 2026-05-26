@@ -6585,7 +6585,7 @@ def newmvcheck(request):
             if value and value.upper() != "ALL":
                 clause_parts.append(f"ofc_discom = '{value}'")
 
-    clause_parts.append("m.reading_parameter_type IS NULL")
+    clause_parts.append("(m.reading_parameter_type IS NULL OR m.reading_parameter_type = '')")
 
     clause = " AND ".join(clause_parts)
     clause = f" AND {clause}" if clause else ""
@@ -6630,15 +6630,12 @@ def newmvcheck(request):
         AND m.rdng_img != '' 
         {clause}
         ORDER BY
-            CASE 
-                WHEN m.reading_date_db = CURRENT_DATE THEN 0
-                ELSE 1
-            END,
+            DATE(TO_TIMESTAMP(m.rdng_date, 'YYYY-MM-DD HH24:MI:SS')) DESC,
             CASE 
                 WHEN m.ofc_division ILIKE '%BHAGALPUR%' THEN 0
                 ELSE 1
             END,
-            m.reading_date_db DESC
+            TO_TIMESTAMP(m.rdng_date, 'YYYY-MM-DD HH24:MI:SS') DESC
     """
     # Only apply LIMIT/OFFSET when NOT exporting all
     if not export_all and pagesize:
