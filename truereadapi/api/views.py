@@ -6630,12 +6630,12 @@ def newmvcheck(request):
         AND m.rdng_img != '' 
         {clause}
         ORDER BY
-            DATE(TO_TIMESTAMP(m.rdng_date, 'YYYY-MM-DD HH24:MI:SS')) DESC,
+            m.reading_date_db DESC,
             CASE 
-                WHEN m.ofc_division ILIKE '%BHAGALPUR%' THEN 0
+                WHEN m.ofc_division = 'BHAGALPUR' THEN 0
                 ELSE 1
             END,
-            TO_TIMESTAMP(m.rdng_date, 'YYYY-MM-DD HH24:MI:SS') DESC
+            m.id DESC
     """
     # Only apply LIMIT/OFFSET when NOT exporting all
     if not export_all and pagesize:
