@@ -9896,6 +9896,67 @@ def cons_passed(request):
     return Response({"status": ocrstatus})
 
 
+#indra
+@api_view(["POST"])
+def cons_prev_status_check(request):
+
+    cons_ac_no = request.data["cons_ac_no"]
+
+    current_year = datetime.now().year
+
+    start_date = f"{current_year}-01-01"
+    end_date = f"{current_year}-04-01"
+
+    cursor = connection.cursor()
+
+    # FIRST CHECK readingmaster TABLE
+    query_readingmaster = """
+        SELECT 1
+        FROM readingmaster
+        WHERE cons_ac_no = %s
+        AND rdng_ocr_status = 'Passed'
+        AND manual_update_flag IS NULL
+        AND qc_done != 'byLambda'
+        AND reading_date_db >= %s
+        AND reading_date_db < %s
+        LIMIT 1
+    """
+    cursor.execute(
+        query_readingmaster,
+        [cons_ac_no, start_date, end_date]
+    )
+
+    result = cursor.fetchone()
+
+    # IF NOT FOUND IN readingmaster THEN CHECK prevmonthsdata
+    if not result:
+
+        query_prevmonths = """
+            SELECT 1
+            FROM prevmonthsdata
+            WHERE cons_ac_no = %s
+            AND rdng_ocr_status = 'Passed'
+            AND manual_update_flag IS NULL
+            AND qc_done != 'byLambda'
+            AND reading_date_db >= %s
+            AND reading_date_db < %s
+            LIMIT 1
+        """
+
+        cursor.execute(
+            query_prevmonths,
+            [cons_ac_no, start_date, end_date]
+        )
+
+        result = cursor.fetchone()
+
+    if result:
+        ocrstatus = "Passed"
+    else:
+        ocrstatus = "Failed"
+
+    return Response({"status": ocrstatus})
+
 @api_view(["GET"])
 def spoofimagecheck(request):
     return Response({"status": False})
