@@ -905,48 +905,103 @@ def metereReaderlogin(request):
             status=status.HTTP_200_OK,
         )
 
+from .models import (
+    MeterReaderRegistration,
+    SupervisorLogin,
+    SupervsiorLocation,
+    Consumers,
+)
+
+from .serializers import (
+    MeterReaderRegistrationSerializer,
+    SupervisorLoginSerializer,
+)
+
+
+from datetime import date
+from django.db.models import Exists, OuterRef, Q
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
 
 @api_view(["GET"])
 def getregdata(request):
-    role_to_fetch = request.query_params.get('role', 'meterreader').lower()
-    discom = request.query_params.get('discom', 'all').upper()
+    role_to_fetch = request.query_params.get("role", "meterreader").lower()
+    discom = request.query_params.get("discom", "all").upper()
 
-    if role_to_fetch == 'supervisor':
+    from_date = request.query_params.get("from_date")
+    to_date = request.query_params.get("to_date")
+
+    print("ROLE:", role_to_fetch)
+    print("DISCOM:", discom)
+    print("FROM:", from_date)
+    print("TO:", to_date)
+
+    if role_to_fetch == "supervisor":
+
         today = date.today()
+
         location_exists = SupervsiorLocation.objects.filter(
-            supervisor_number=OuterRef('supervisor_number'),
+            supervisor_number=OuterRef("supervisor_number"),
             date=today
         )
-        filters = {}
-        if discom != 'ALL':
-            filters['discom'] = discom
 
-        # Step 1: Valid Postgres DISTINCT ON query
+        filters = {}
+
+        if discom != "ALL":
+            filters["discom"] = discom
+
         qs = (
             SupervisorLogin.objects
             .filter(**filters)
             .filter(
-                id__in=SupervisorLogin.objects.values('supervisor_number')
+                id__in=SupervisorLogin.objects.values("supervisor_number")
                 .distinct()
-                .values_list('id', flat=True)
+                .values_list("id", flat=True)
             )
             .annotate(location=Exists(location_exists))
-            # must match DISTINCT ON rule
-            .order_by('supervisor_number', '-location')
-            .distinct('supervisor_number')
+            .order_by("supervisor_number", "-location")
+            .distinct("supervisor_number")
         )
 
-        # Step 2: force evaluation
         result = list(qs)
-
-        # Step 3: Python sort → location=True first
         result.sort(key=lambda x: not x.location)
 
         serializer = SupervisorLoginSerializer(result, many=True)
         return Response(serializer.data)
+
     else:
+
         data = MeterReaderRegistration.objects.all()
+
+        if discom != "ALL":
+            data = data.filter(discom__iexact=discom)
+
+        if from_date and to_date:
+
+            # equivalent to SQL BETWEEN from_date AND to_date
+            mr_ids = (
+                Consumers.objects
+                .filter(
+                    reading_date_db__gte=from_date,
+                    reading_date_db__lte=to_date
+                )
+                .exclude(mr_id__isnull=True)
+                .exclude(mr_id="")
+                .values_list("mr_id", flat=True)
+                .distinct()
+            )
+
+            print("MR COUNT IN READINGMASTER:", mr_ids.count())
+            print("FIRST 20 MRS:", list(mr_ids[:20]))
+
+            data = data.filter(
+                mrId__in=mr_ids
+            )
+
+        print("FINAL MR COUNT:", data.count())
+
         serializer = MeterReaderRegistrationSerializer(data, many=True)
+
         return Response(serializer.data)
 
 
