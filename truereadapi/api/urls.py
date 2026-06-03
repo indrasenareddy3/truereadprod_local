@@ -100,6 +100,7 @@ urlpatterns=[
     path('comparision_dashboard_nbpdcl/',views.comparision_dashboard_nbpdcl,name='comparision_dashboard_nbpdcl'),
     path('cons_ac_no_search/',views.cons_wise_details_with_search,name='PersonView'),
     path('cons_passed/',views.cons_passed,name='PersonView'),
+    path('cons_prev_status_check/',views.cons_prev_status_check,name='cons_prev_status_check'),
     
     path('locationwisehyperlink/',views.locationwisehyperlink,name='PersonView'),
     path('locationwisehyperlinkclick/',views.locationwisehyperlinkclick,name='PersonView'),

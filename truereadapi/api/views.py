@@ -6685,12 +6685,12 @@ def newmvcheck(request):
         AND m.rdng_img != '' 
         {clause}
         ORDER BY
-            DATE(TO_TIMESTAMP(m.rdng_date, 'YYYY-MM-DD HH24:MI:SS')) DESC,
+            m.reading_date_db DESC,
             CASE 
-                WHEN m.ofc_division ILIKE '%BHAGALPUR%' THEN 0
+                WHEN m.ofc_division = 'BHAGALPUR' THEN 0
                 ELSE 1
             END,
-            TO_TIMESTAMP(m.rdng_date, 'YYYY-MM-DD HH24:MI:SS') DESC
+            m.id DESC
     """
     # Only apply LIMIT/OFFSET when NOT exporting all
     if not export_all and pagesize:
@@ -9950,6 +9950,153 @@ def cons_passed(request):
 
     return Response({"status": ocrstatus})
 
+
+#indra
+
+from dateutil.relativedelta import relativedelta
+
+@api_view(["POST"])
+def cons_prev_status_check(request):
+
+    cons_ac_no = request.data.get("cons_ac_no")
+
+    if not cons_ac_no:
+        return Response(
+            {"error": "cons_ac_no is required"},
+            status=400
+        )
+
+    current_year = datetime.now().year
+    # JAN TO MARCH RANGE
+    start_date = f"{current_year}-01-01"
+    end_date = f"{current_year}-04-01"
+
+    with connection.cursor() as cursor:
+
+        # STEP 1:
+        # CHECK IF ANY PASSED EXISTS IN JAN-FEB-MARCH
+        # EVEN IF DUPLICATES EXIST
+
+        passed_query = """
+            SELECT 1
+            FROM readingmaster
+            WHERE cons_ac_no = %s
+            AND rdng_ocr_status = 'Passed'
+            AND reading_date_db >= %s
+            AND reading_date_db < %s
+            LIMIT 1
+        """
+
+        cursor.execute(
+            passed_query,
+            [cons_ac_no, start_date, end_date]
+        )
+
+        result = cursor.fetchone()
+
+        # IF ATLEAST ONE PASSED FOUND
+        # RETURN PASSED
+
+        if result:
+            return Response({"status": "Passed"})
+
+        # STEP 2:
+        # IF PASSED NOT PRESENT
+        # CHECK FAILED IN JAN-FEB-MARCH
+
+        failed_query = """
+            SELECT 1
+            FROM readingmaster
+            WHERE cons_ac_no = %s
+            AND rdng_ocr_status = 'Failed'
+            AND reading_date_db >= %s
+            AND reading_date_db < %s
+            LIMIT 1
+        """
+
+        cursor.execute(
+            failed_query,
+            [cons_ac_no, start_date, end_date]
+        )
+
+        failed_result = cursor.fetchone()
+
+        # IF FAILED FOUND
+        # RETURN FAILED
+
+        if failed_result:
+            return Response({"status": "Failed"})
+
+        # STEP 3:
+        # IF PASSED AND FAILED BOTH NOT PRESENT
+        # CHECK PREVIOUS MONTH FROM CURRENT DATE
+        # ONLY IN readingmaster TABLE
+
+        current_date = datetime.now()
+
+        previous_month_start = (
+            current_date.replace(day=1) - relativedelta(months=1)
+        ).replace(day=1)
+
+        current_month_start = current_date.replace(day=1)
+        # STEP 4:
+        # PREVIOUS MONTH PASSED CHECK
+
+        previous_passed_query = """
+            SELECT 1
+            FROM readingmaster
+            WHERE cons_ac_no = %s
+            AND rdng_ocr_status = 'Passed'
+            AND reading_date_db >= %s
+            AND reading_date_db < %s
+            LIMIT 1
+        """
+
+        cursor.execute(
+            previous_passed_query,
+            [
+                cons_ac_no,
+                previous_month_start,
+                current_month_start
+            ]
+        )
+        previous_passed_result = cursor.fetchone()
+
+        # IF ATLEAST ONE PASSED FOUND
+        # RETURN PASSED
+        if previous_passed_result:
+            return Response({"status": "Passed"})
+
+        # STEP 5:
+        # IF PASSED NOT PRESENT
+        # CHECK FAILED IN PREVIOUS MONTH
+        previous_failed_query = """
+            SELECT 1
+            FROM readingmaster
+            WHERE cons_ac_no = %s
+            AND rdng_ocr_status = 'Failed'
+            AND reading_date_db >= %s
+            AND reading_date_db < %s
+            LIMIT 1
+        """
+
+        cursor.execute(
+            previous_failed_query,
+            [
+                cons_ac_no,
+                previous_month_start,
+                current_month_start
+            ]
+        )
+        previous_failed_result = cursor.fetchone()
+
+        # IF FAILED FOUND
+        # RETURN FAILED
+        if previous_failed_result:
+            return Response({"status": "Failed"})
+
+    # FINAL DEFAULT RESPONSE
+    return Response({"status": "Failed"})
 
 @api_view(["GET"])
 def spoofimagecheck(request):
