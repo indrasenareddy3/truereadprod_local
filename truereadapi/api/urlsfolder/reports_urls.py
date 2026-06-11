@@ -54,6 +54,7 @@ urlpatterns=[
     path('customdiscomagncreport/', views.custom_discom_agncreports, name='customdiscomagncreport'),    #29
     path('customconsumerwisecreport/', views.custom_consuemer_wisereports, name='customconsumerwisecreport'),    #29
     path('customsubdivisionreports/',views.custom_sbpdcl_subdivision_reports,name='customsubdivisionreports'),
+    path('customcategory/',views.get_customcategory,name='get_customcategory'),
     path('customsubdivisiondata/',views.subdivision_reading_details,name='customsubdivisiondata'),
     path('consumer_search/',views.reading_details_by_consumer,name='consumerdata'),
 

@@ -2458,9 +2458,7 @@ def custom_sbpdcl_mrreports(request):
 def custom_sbpdcl_category_reports(request):
     data = request.data
 
-    # =========================
     # INPUTS
-    # =========================
     start_date = data.get("start_date")
     end_date = data.get("end_date")
 
@@ -2488,9 +2486,7 @@ def custom_sbpdcl_category_reports(request):
 
     table_name = "readingmaster"
 
-    # =========================
     # DYNAMIC FILTERS
-    # =========================
     clause = ""
     params = [ofc_discom, start_date, end_date]
 
@@ -2531,9 +2527,7 @@ def custom_sbpdcl_category_reports(request):
 
     cursor = connection.cursor()
 
-    # =========================
     # MAIN QUERY
-    # =========================
     query = f"""
         WITH stats AS (
             SELECT
@@ -2631,9 +2625,7 @@ def custom_sbpdcl_category_reports(request):
 
     results = dictfetchall(cursor)
 
-    # =========================
     # COUNT QUERY
-    # =========================
     count_sql = f"""
         SELECT COUNT(*)
         FROM (
@@ -2667,7 +2659,100 @@ def custom_sbpdcl_category_reports(request):
         "total_records": total_count,
         "data_count": len(results),
         "data": results,
-    })#indra-sbpdcl
+    })
+
+
+@api_view(['POST'])
+def get_customcategory(request):
+    data = request.data
+
+    start_date = data.get("start_date")
+    end_date = data.get("end_date")
+
+    ofc_discom = (
+        data.get("ofc_discom")
+        or data.get("discom")
+    )
+
+    req_zone = data.get("zone")
+    req_circle = data.get("circle")
+    req_division = data.get("division")
+    req_subdivision = data.get("subdivision")
+
+    if not start_date or not end_date:
+        return Response(
+            {
+                "status": False,
+                "message": "start_date and end_date are required"
+            },
+            status=400
+        )
+
+    if not ofc_discom:
+        return Response(
+            {
+                "status": False,
+                "message": "ofc_discom is required"
+            },
+            status=400
+        )
+
+    params = [
+        ofc_discom,
+        start_date,
+        end_date,
+    ]
+
+    clause = ""
+
+    if req_zone and str(req_zone).strip():
+        clause += " AND ofc_zone = %s "
+        params.append(req_zone.strip())
+
+    if req_circle and str(req_circle).strip():
+        clause += " AND ofc_circle = %s "
+        params.append(req_circle.strip())
+
+    if req_division and str(req_division).strip():
+        clause += " AND ofc_division = %s "
+        params.append(req_division.strip())
+
+    if req_subdivision and str(req_subdivision).strip():
+        clause += " AND ofc_subdivision = %s "
+        params.append(req_subdivision.strip())
+
+    query = f"""
+        SELECT DISTINCT con_trf_cat
+
+        FROM readingmaster
+
+        WHERE ofc_discom = %s
+          AND reading_date_db::date BETWEEN %s AND %s
+
+          AND con_trf_cat IS NOT NULL
+          AND TRIM(con_trf_cat) <> ''
+          AND TRIM(con_trf_cat) NOT LIKE '3%%'
+
+          {clause}
+
+        ORDER BY con_trf_cat ASC
+    """
+
+    with connection.cursor() as cursor:
+        cursor.execute(query, params)
+
+        categories = [
+            row[0]
+            for row in cursor.fetchall()
+        ]
+
+    return Response({
+        "status": True,
+        "count": len(categories),
+        "data": categories
+    })
+
+
 # indra-sbpdcl subdivision reports
 
 from rest_framework.decorators import api_view
@@ -2701,6 +2786,7 @@ def custom_sbpdcl_subdivision_reports(request):
         req_subdivision_search = data.get("subdivision_search")
         req_section = data.get("section")
         req_mr_id = data.get("mr_id")
+        req_category = data.get("con_trf_cat")
 
         if not start_date or not end_date:
             return Response(
@@ -2744,6 +2830,11 @@ def custom_sbpdcl_subdivision_reports(request):
         if req_subdivision_search:
             clause += " AND ofc_subdivision ILIKE %s "
             params.append(f"%{req_subdivision_search}%")
+
+        #category filters
+        if req_category and str(req_category).strip():
+            clause += " AND con_trf_cat = %s "
+            params.append(req_category.strip())
 
         if req_section:
             clause += " AND ofc_section = %s "
@@ -2826,9 +2917,7 @@ def custom_sbpdcl_subdivision_reports(request):
 
         results = dictfetchall(cursor)
 
-        # =====================================================
         # 8. Count Query
-        # =====================================================
         count_query = f"""
             SELECT COUNT(*)
             FROM (
@@ -2855,9 +2944,7 @@ def custom_sbpdcl_subdivision_reports(request):
             if pagesize > 0 else 1
         )
 
-        # =====================================================
         # 9. Final Response
-        # =====================================================
         return Response({
             "status": True,
             "page": page,
